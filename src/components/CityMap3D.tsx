@@ -21,6 +21,11 @@ import {
   Search,
   ExternalLink,
   Camera,
+  Footprints,
+  ArrowUp,
+  ArrowDown,
+  RotateCcw,
+  Zap,
 } from 'lucide-react';
 import {
   DISTRICT_PRESETS,
@@ -120,6 +125,24 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
     tkgmPickModeRef.current = tkgmPickMode;
   }, [tkgmPickMode]);
 
+  // Third-Person 3D Walking Character Mode ("Sokakta Yürü")
+  const [walkMode, setWalkMode] = useState(false);
+  const [walkRunning, setWalkRunning] = useState(false);
+  const walkModeRef = useRef(false);
+  const walkRunningRef = useRef(false);
+  const walkerCoordsRef = useRef<[number, number]>(selectedProject.coords);
+  const walkerBearingRef = useRef<number>(-20);
+  const walkInputRef = useRef({ forward: false, backward: false, turnLeft: false, turnRight: false });
+  const walkRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    walkModeRef.current = walkMode;
+  }, [walkMode]);
+
+  useEffect(() => {
+    walkRunningRef.current = walkRunning;
+  }, [walkRunning]);
+
   // Custom .glb Revit / 3ds Max importer state
   const [glbOpen, setGlbOpen] = useState(false);
   const [pickOnMap, setPickOnMap] = useState(false);
@@ -152,8 +175,24 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
         );
       }
 
+      // Adapt realistic asphalt & sidewalk layers to current theme
       const isNight = nextTheme === 'night';
       const isSat = nextTheme === 'satellite';
+      ['eskisehir-road-asphalt-major', 'eskisehir-road-asphalt'].forEach((id) => {
+        if (map.getLayer(id)) {
+          map.setPaintProperty(id, 'line-opacity', isSat ? 0.16 : 0.96);
+          map.setPaintProperty(id, 'line-color', isNight ? '#111622' : '#2f3540');
+        }
+      });
+      ['eskisehir-road-sidewalk-major', 'eskisehir-road-sidewalk'].forEach((id) => {
+        if (map.getLayer(id)) {
+          map.setPaintProperty(id, 'line-opacity', isSat ? 0.1 : 0.92);
+          map.setPaintProperty(id, 'line-color', isNight ? '#1e2738' : '#aeb5bf');
+        }
+      });
+      if (map.getLayer('eskisehir-road-markings')) {
+        map.setPaintProperty('eskisehir-road-markings', 'line-opacity', isSat ? 0.22 : 0.85);
+      }
 
       for (const layer of style.layers) {
         const id = layer.id;
@@ -446,38 +485,76 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
         });
       }
 
-      // 4. Real ESTRAM Tramway double-rail styling (ballast + metallic rails + emerald transit glow)
+      // 4. Realistic Eskişehir ESTRAM Tramway: Citywide overview (<14.2) -> Paved stone bed, iconic green rail curb & DUAL parallel metallic steel rails (>=14.0)!
       map.addSource('estram-tracks-source', { type: 'geojson', data: estramTracks });
+      map.addLayer({
+        id: 'estram-overview-glow',
+        type: 'line',
+        source: 'estram-tracks-source',
+        maxzoom: 14.6,
+        paint: {
+          'line-color': '#ea6d10',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.2, 14.5, 4.5],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 13.8, 0.9, 14.6, 0],
+        },
+      });
       map.addLayer({
         id: 'estram-ballast',
         type: 'line',
         source: 'estram-tracks-source',
+        minzoom: 13.8,
         paint: {
-          'line-color': '#064e3b',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3.5, 16, 7.5, 18, 11],
-          'line-opacity': 0.55,
+          'line-color': '#2b5941', // Iconic Eskişehir green tramway fence/curb border
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14, 7.5, 16.5, 13.5, 18.5, 22],
+          'line-opacity': 0.92,
         },
       });
       map.addLayer({
         id: 'estram-glow',
         type: 'line',
         source: 'estram-tracks-source',
+        minzoom: 13.8,
         paint: {
-          'line-color': '#10b981',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.2, 16, 4.2, 18, 6],
-          'line-opacity': 0.92,
+          'line-color': '#5c6470', // Realistic stone/concrete tram trackbed slab (matches estram.jpg)
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14, 5.6, 16.5, 10.6, 18.5, 18],
+          'line-opacity': 0.96,
         },
       });
       map.addLayer({
         id: 'estram-sleepers',
         type: 'line',
         source: 'estram-tracks-source',
-        minzoom: 15,
+        minzoom: 15.2,
         paint: {
-          'line-color': '#d1fae5',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1.2, 18, 2.6],
-          'line-dasharray': [1.5, 2.5],
-          'line-opacity': 0.85,
+          'line-color': '#3f4754',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 15.2, 3.2, 18, 7.5],
+          'line-dasharray': [0.8, 2.2],
+          'line-opacity': 0.55,
+        },
+      });
+      // Dual parallel brushed-steel tram rails!
+      map.addLayer({
+        id: 'estram-rail-left',
+        type: 'line',
+        source: 'estram-tracks-source',
+        minzoom: 14.4,
+        paint: {
+          'line-color': '#e2e8f0',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.4, 0.9, 17.5, 1.8],
+          'line-offset': ['interpolate', ['linear'], ['zoom'], 14.4, -1.2, 17.5, -2.8],
+          'line-opacity': 0.92,
+        },
+      });
+      map.addLayer({
+        id: 'estram-rail-right',
+        type: 'line',
+        source: 'estram-tracks-source',
+        minzoom: 14.4,
+        paint: {
+          'line-color': '#e2e8f0',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.4, 0.9, 17.5, 1.8],
+          'line-offset': ['interpolate', ['linear'], ['zoom'], 14.4, 1.2, 17.5, 2.8],
+          'line-opacity': 0.92,
         },
       });
 
@@ -709,53 +786,192 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
         });
       });
 
-      // 9. Add Three.js Custom 3D Layer (4 Architectural Projects + Sazova Castle + Live Animated 3D ESTRAM Trams + 13,198 Textured Eskişehir Buildings + GLB Importer)
-      const threeLayer = new EskisehirThreeLayer(animRoutes);
+      // 9. Add Three.js Custom 3D Layer (4 Architectural Projects + Sazova & OMM + 1-to-1 ESTRAM Trams + 77 3D Glass Stations + Catenary Poles + 6,578 Textured Buildings)
+      const estramStopCoords: [number, number][] = estramStops.features
+        .filter((f) => f.geometry.type === 'Point')
+        .map((f) => (f.geometry as GeoJSON.Point).coordinates as [number, number]);
+      const threeLayer = new EskisehirThreeLayer(animRoutes, estramStopCoords);
       threeLayerRef.current = threeLayer;
       map.addLayer(threeLayer);
 
-      // Load 13,198 real OSM Eskişehir buildings with Turkish facades, pitched terracotta roofs & 3D trees!
+      // Load 6,578 textured Eskişehir buildings + 2,097 realistic asphalt roads + 6,578 cadastral parcel boundaries asynchronously!
       const base = import.meta.env.BASE_URL;
-      fetch(`${base}data/eskisehir_arch_buildings.json`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((cityData) => {
-          if (!cityData || !threeLayerRef.current || !mapRef.current) return;
-          const { buildings } = threeLayerRef.current.setTexturedCityData(cityData);
-          setStats((prev) => ({ ...prev, texturedBuildings: buildings }));
+      Promise.all([
+        fetch(`${base}data/eskisehir_arch_buildings.json`).then((r) => (r.ok ? r.json() : null)),
+        fetch(`${base}data/eskisehir_roads.geojson`).then((r) => (r.ok ? r.json() : null)),
+        fetch(`${base}data/eskisehir_parcels.geojson`).then((r) => (r.ok ? r.json() : null)),
+      ])
+        .then(([cityData, roadsGeo, parcelsGeo]) => {
+          if (!mapRef.current) return;
+          const m = mapRef.current;
 
-          // Hide flat gray MapLibre fill-extrusion boxes inside our 5 textured hubs (only when zoom >= 13.4 so full-city zoom keeps coverage!)
-          const hubs: [number, number, number][] = cityData.hubs || [
-            [30.4842, 39.7888, 480],
-            [30.5094, 39.7819, 540],
-            [30.5210, 39.7765, 460],
-            [30.4562, 39.7745, 520],
-            [30.5685, 39.7495, 520],
-          ];
-          const multiPoly: GeoJSON.Feature<GeoJSON.MultiPolygon> = {
-            type: 'Feature',
-            properties: {},
-            geometry: {
-              type: 'MultiPolygon',
-              coordinates: hubs.map(([lng, lat, r]) => [
-                createCircleGeoJSON([lng, lat], r, 24).geometry.coordinates[0],
-              ]),
-            },
-          };
+          // A. Render realistic urban asphalt roads, concrete sidewalks & white/yellow dashed lane markings
+          try {
+            if (roadsGeo?.features?.length && !m.getSource('eskisehir-roads-source')) {
+              m.addSource('eskisehir-roads-source', { type: 'geojson', data: roadsGeo });
+              const beforeTram = m.getLayer('estram-ballast') ? 'estram-ballast' : undefined;
 
-          const curLayers = mapRef.current.getStyle().layers || [];
-          for (const l of curLayers) {
-            if (l.type === 'fill-extrusion') {
-              try {
-                const existingFilter = mapRef.current.getFilter(l.id);
-                const excludeExpr = ['!', ['within', multiPoly]];
-                const nextFilter = existingFilter
-                  ? ['all', existingFilter, excludeExpr]
-                  : excludeExpr;
-                mapRef.current.setFilter(l.id, nextFilter as maplibregl.FilterSpecification);
-              } catch {
-                // Fallback if style layer doesn't accept within filter
+              // Concrete sidewalk apron (major boulevards)
+              m.addLayer(
+                {
+                  id: 'eskisehir-road-sidewalk-major',
+                  type: 'line',
+                  source: 'eskisehir-roads-source',
+                  minzoom: 14.0,
+                  filter: ['in', ['get', 'hw'], ['literal', ['primary', 'trunk', 'secondary', 'tertiary']]],
+                  layout: { 'line-cap': 'round', 'line-join': 'round' },
+                  paint: {
+                    'line-color': '#aeb5bf',
+                    'line-width': ['interpolate', ['linear'], ['zoom'], 14, 10, 17, 28, 19, 50],
+                    'line-opacity': 0.92,
+                  },
+                },
+                beforeTram
+              );
+              // Concrete sidewalk apron (neighborhood streets)
+              m.addLayer(
+                {
+                  id: 'eskisehir-road-sidewalk',
+                  type: 'line',
+                  source: 'eskisehir-roads-source',
+                  minzoom: 14.2,
+                  filter: ['!', ['in', ['get', 'hw'], ['literal', ['primary', 'trunk', 'secondary', 'tertiary']]]],
+                  layout: { 'line-cap': 'round', 'line-join': 'round' },
+                  paint: {
+                    'line-color': '#b4bbc5',
+                    'line-width': ['interpolate', ['linear'], ['zoom'], 14.2, 6, 17, 16, 19, 30],
+                    'line-opacity': 0.9,
+                  },
+                },
+                beforeTram
+              );
+              // Dark charcoal urban asphalt (major boulevards)
+              m.addLayer(
+                {
+                  id: 'eskisehir-road-asphalt-major',
+                  type: 'line',
+                  source: 'eskisehir-roads-source',
+                  minzoom: 14.0,
+                  filter: ['in', ['get', 'hw'], ['literal', ['primary', 'trunk', 'secondary', 'tertiary']]],
+                  layout: { 'line-cap': 'round', 'line-join': 'round' },
+                  paint: {
+                    'line-color': '#2c323d',
+                    'line-width': ['interpolate', ['linear'], ['zoom'], 14, 7.5, 17, 22, 19, 40],
+                    'line-opacity': 0.97,
+                  },
+                },
+                beforeTram
+              );
+              // Dark charcoal urban asphalt (neighborhood streets)
+              m.addLayer(
+                {
+                  id: 'eskisehir-road-asphalt',
+                  type: 'line',
+                  source: 'eskisehir-roads-source',
+                  minzoom: 14.2,
+                  filter: ['!', ['in', ['get', 'hw'], ['literal', ['primary', 'trunk', 'secondary', 'tertiary']]]],
+                  layout: { 'line-cap': 'round', 'line-join': 'round' },
+                  paint: {
+                    'line-color': '#353c48',
+                    'line-width': ['interpolate', ['linear'], ['zoom'], 14.2, 4.2, 17, 12, 19, 23],
+                    'line-opacity': 0.95,
+                  },
+                },
+                beforeTram
+              );
+              // Crisp dashed white/yellow lane centerlines on boulevards & avenues
+              m.addLayer(
+                {
+                  id: 'eskisehir-road-markings',
+                  type: 'line',
+                  source: 'eskisehir-roads-source',
+                  minzoom: 15.0,
+                  filter: ['in', ['get', 'hw'], ['literal', ['primary', 'trunk', 'secondary', 'tertiary']]],
+                  paint: {
+                    'line-color': '#f1f5f9',
+                    'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.9, 18, 1.8],
+                    'line-dasharray': [3, 3.5],
+                    'line-opacity': 0.85,
+                  },
+                },
+                beforeTram
+              );
+            }
+          } catch (err) {
+            console.warn('Road layer init skipped:', err);
+          }
+
+          // B. Render all 6,578 urban cadastral parcel boundaries (Ada/Parsel grid across all 5 hubs!)
+          try {
+            if (parcelsGeo?.features?.length && !m.getSource('eskisehir-all-parcels-source')) {
+              m.addSource('eskisehir-all-parcels-source', { type: 'geojson', data: parcelsGeo });
+              const beforeRoads = m.getLayer('eskisehir-road-sidewalk-major')
+                ? 'eskisehir-road-sidewalk-major'
+                : m.getLayer('estram-ballast')
+                  ? 'estram-ballast'
+                  : undefined;
+              m.addLayer(
+                {
+                  id: 'parcel-grid-all',
+                  type: 'line',
+                  source: 'eskisehir-all-parcels-source',
+                  minzoom: 14.8,
+                  paint: {
+                    'line-color': '#f59e0b',
+                    'line-width': ['interpolate', ['linear'], ['zoom'], 14.8, 0.7, 17.5, 1.4],
+                    'line-dasharray': [2.5, 2],
+                    'line-opacity': 0.52,
+                  },
+                },
+                beforeRoads
+              );
+            }
+          } catch (err) {
+            console.warn('Parcel grid init skipped:', err);
+          }
+
+          // C. Mount 6,578 textured terracotta-roofed 3D buildings & hide overlapping gray boxes
+          try {
+            if (cityData && threeLayerRef.current) {
+              const { buildings } = threeLayerRef.current.setTexturedCityData(cityData);
+              setStats((prev) => ({ ...prev, texturedBuildings: buildings }));
+
+              const hubs: [number, number, number][] = cityData.hubs || [
+                [30.4842, 39.7888, 480],
+                [30.5094, 39.7819, 540],
+                [30.5210, 39.7765, 460],
+                [30.4562, 39.7745, 520],
+                [30.5685, 39.7495, 520],
+              ];
+              const multiPoly: GeoJSON.Feature<GeoJSON.MultiPolygon> = {
+                type: 'Feature',
+                properties: {},
+                geometry: {
+                  type: 'MultiPolygon',
+                  coordinates: hubs.map(([lng, lat, r]) => [
+                    createCircleGeoJSON([lng, lat], r, 24).geometry.coordinates[0],
+                  ]),
+                },
+              };
+
+              const curLayers = m.getStyle().layers || [];
+              for (const l of curLayers) {
+                if (l.type === 'fill-extrusion') {
+                  try {
+                    const existingFilter = m.getFilter(l.id);
+                    const excludeExpr = ['!', ['within', multiPoly]];
+                    const nextFilter = existingFilter
+                      ? ['all', existingFilter, excludeExpr]
+                      : excludeExpr;
+                    m.setFilter(l.id, nextFilter as maplibregl.FilterSpecification);
+                  } catch {
+                    // Fallback
+                  }
+                }
               }
             }
+          } catch (err) {
+            console.warn('Textured city init skipped:', err);
           }
         })
         .catch(() => {
@@ -1005,9 +1221,18 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
       });
     };
 
-    setVis(['parcel-fill', 'parcel-outline'], overlays.parcels);
+    setVis(['parcel-fill', 'parcel-outline', 'parcel-grid-all'], overlays.parcels);
     setVis(
-      ['estram-ballast', 'estram-glow', 'estram-sleepers', 'estram-stops-circle', 'estram-stops-label'],
+      [
+        'estram-overview-glow',
+        'estram-ballast',
+        'estram-glow',
+        'estram-sleepers',
+        'estram-rail-left',
+        'estram-rail-right',
+        'estram-stops-circle',
+        'estram-stops-label',
+      ],
       overlays.tram
     );
     setVis(['poi-landmarks-dot', 'poi-landmarks-label'], overlays.landmarks);
@@ -1037,6 +1262,124 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
       if (orbitRafRef.current) cancelAnimationFrame(orbitRafRef.current);
     };
   }, [isOrbiting]);
+
+  // Third-person 3D Character Walking loop + W/A/S/D keyboard support
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !walkMode) {
+      if (walkRafRef.current) cancelAnimationFrame(walkRafRef.current);
+      threeLayerRef.current?.updateWalkerPose(false, walkerCoordsRef.current, walkerBearingRef.current, false, false);
+      return;
+    }
+
+    // Spawn character cleanly in front of current camera / project street
+    const center = map.getCenter();
+    const startCoords: [number, number] =
+      map.getZoom() >= 15.5
+        ? [center.lng, center.lat]
+        : [selectedProject.coords[0] + 0.00038, selectedProject.coords[1] - 0.00028];
+    walkerCoordsRef.current = startCoords;
+    walkerBearingRef.current = map.getBearing();
+
+    setIsOrbiting(false);
+    threeLayerRef.current?.updateWalkerPose(true, startCoords, walkerBearingRef.current, false, false);
+    map.easeTo({
+      center: startCoords,
+      zoom: 18.65,
+      pitch: 74,
+      bearing: walkerBearingRef.current,
+      duration: 900,
+    });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') { walkInputRef.current.forward = true; e.preventDefault(); }
+      if (k === 's' || e.key === 'ArrowDown') { walkInputRef.current.backward = true; e.preventDefault(); }
+      if (k === 'a' || e.key === 'ArrowLeft') { walkInputRef.current.turnLeft = true; e.preventDefault(); }
+      if (k === 'd' || e.key === 'ArrowRight') { walkInputRef.current.turnRight = true; e.preventDefault(); }
+      if (e.key === 'Shift') setWalkRunning(true);
+      if (e.key === 'Escape') setWalkMode(false);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') walkInputRef.current.forward = false;
+      if (k === 's' || e.key === 'ArrowDown') walkInputRef.current.backward = false;
+      if (k === 'a' || e.key === 'ArrowLeft') walkInputRef.current.turnLeft = false;
+      if (k === 'd' || e.key === 'ArrowRight') walkInputRef.current.turnRight = false;
+      if (e.key === 'Shift') setWalkRunning(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.06, (now - last) / 1000);
+      last = now;
+
+      const inp = walkInputRef.current;
+      const running = walkRunningRef.current;
+      let changed = false;
+
+      if (inp.turnLeft) {
+        walkerBearingRef.current = (walkerBearingRef.current - dt * 88 + 360) % 360;
+        changed = true;
+      }
+      if (inp.turnRight) {
+        walkerBearingRef.current = (walkerBearingRef.current + dt * 88) % 360;
+        changed = true;
+      }
+
+      const moveDir = (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0);
+      const isMoving = moveDir !== 0;
+
+      if (isMoving) {
+        const speedMps = running ? 22 : 11; // crisp urban exploration stride
+        const rad = (walkerBearingRef.current * Math.PI) / 180;
+        const dxMeters = Math.sin(rad) * speedMps * dt * moveDir;
+        const dyMeters = Math.cos(rad) * speedMps * dt * moveDir;
+        const [lng, lat] = walkerCoordsRef.current;
+        const mPerDegLat = 111320;
+        const mPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180);
+        walkerCoordsRef.current = [lng + dxMeters / mPerDegLng, lat + dyMeters / mPerDegLat];
+        changed = true;
+      }
+
+      const faceHeading =
+        moveDir < 0 ? (walkerBearingRef.current + 180) % 360 : walkerBearingRef.current;
+
+      threeLayerRef.current?.updateWalkerPose(
+        true,
+        walkerCoordsRef.current,
+        faceHeading,
+        isMoving,
+        running
+      );
+
+      if (changed) {
+        map.jumpTo({
+          center: walkerCoordsRef.current,
+          bearing: walkerBearingRef.current,
+          pitch: 74,
+          zoom: Math.max(18.2, map.getZoom()),
+        });
+      }
+
+      walkRafRef.current = requestAnimationFrame(step);
+    };
+
+    walkRafRef.current = requestAnimationFrame(step);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      if (walkRafRef.current) cancelAnimationFrame(walkRafRef.current);
+      walkInputRef.current = { forward: false, backward: false, turnLeft: false, turnRight: false };
+      threeLayerRef.current?.updateWalkerPose(false, walkerCoordsRef.current, walkerBearingRef.current, false, false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walkMode, mapReady]);
 
   const handleDistrictJump = (presetId: string) => {
     const preset = DISTRICT_PRESETS.find((d) => d.id === presetId);
@@ -1299,6 +1642,17 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
             title="En Yakın Canlı 3D ESTRAM Tramvayına Uç"
           >
             <TrainFront className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setWalkMode((v) => !v)}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition cursor-pointer ${
+              walkMode
+                ? 'bg-sky-400 text-slate-950 shadow-lg shadow-sky-400/40'
+                : 'text-sky-300 hover:bg-sky-500/20'
+            }`}
+            title="Kendi 3D Karakterinle Sokakta Yürü (W/A/S/D veya Dokunmatik)"
+          >
+            <Footprints className="w-4 h-4" />
           </button>
           <button
             onClick={() => {
@@ -1683,15 +2037,93 @@ export const CityMap3D: React.FC<CityMap3DProps> = ({
           </div>
         </div>
 
-        {/* Direct CTA to Photorealistic Layer 2 */}
-        <button
-          onClick={() => onEnterBuilding(selectedProject)}
-          className="pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs shadow-xl shadow-amber-500/25 transition cursor-pointer"
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Fotogerçekçi Bina & Katlar →</span>
-        </button>
+        {/* Right-side Quick CTAs: Walk with 3D Character + Enter Photorealistic Layer 2 */}
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            onClick={() => setWalkMode((v) => !v)}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl font-bold text-xs shadow-xl transition cursor-pointer ${
+              walkMode
+                ? 'bg-sky-400 text-slate-950 shadow-sky-400/30'
+                : 'bg-[#0b1222]/90 hover:bg-[#0b1222] text-sky-300 border border-sky-400/40 backdrop-blur-md'
+            }`}
+          >
+            <Footprints className="w-3.5 h-3.5" />
+            <span>{walkMode ? 'Yürüyüşten Çık' : 'Sokakta Yürü'}</span>
+          </button>
+
+          <button
+            onClick={() => onEnterBuilding(selectedProject)}
+            className="flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs shadow-xl shadow-amber-500/25 transition cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Fotogerçekçi Bina →</span>
+          </button>
+        </div>
       </div>
+
+      {/* THIRD-PERSON 3D CHARACTER WALK CONTROLLER (Mobile Touch D-Pad + Desktop W/A/S/D HUD) */}
+      {walkMode && (
+        <div className="absolute bottom-16 right-3 z-30 flex flex-col items-end gap-2">
+          <div className="px-3 py-1.5 rounded-xl bg-[#0b1222]/92 border border-sky-400/40 backdrop-blur-md text-[11px] text-sky-200 font-semibold shadow-xl flex items-center gap-2">
+            <Footprints className="w-3.5 h-3.5 text-sky-400" />
+            <span>Karakter Yürüyüşü · W/A/S/D veya Tuşlar</span>
+            <button
+              onClick={() => setWalkRunning((r) => !r)}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-0.5 cursor-pointer ${
+                walkRunning ? 'bg-amber-500 text-slate-950' : 'bg-white/10 text-slate-200'
+              }`}
+            >
+              <Zap className="w-2.5 h-2.5" />
+              {walkRunning ? '2x Koş' : 'Yürü'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 p-2 rounded-2xl bg-[#0b1222]/90 border border-white/15 backdrop-blur-xl shadow-2xl touch-none">
+            <div />
+            <button
+              onPointerDown={() => { walkInputRef.current.forward = true; }}
+              onPointerUp={() => { walkInputRef.current.forward = false; }}
+              onPointerLeave={() => { walkInputRef.current.forward = false; }}
+              onPointerCancel={() => { walkInputRef.current.forward = false; }}
+              className="w-12 h-12 rounded-xl bg-sky-500/25 active:bg-sky-400 active:text-slate-950 border border-sky-400/40 text-white flex items-center justify-center shadow-lg cursor-pointer"
+              title="İleri Yürü (W)"
+            >
+              <ArrowUp className="w-5 h-5" />
+            </button>
+            <div />
+            <button
+              onPointerDown={() => { walkInputRef.current.turnLeft = true; }}
+              onPointerUp={() => { walkInputRef.current.turnLeft = false; }}
+              onPointerLeave={() => { walkInputRef.current.turnLeft = false; }}
+              onPointerCancel={() => { walkInputRef.current.turnLeft = false; }}
+              className="w-12 h-12 rounded-xl bg-white/10 active:bg-sky-400 active:text-slate-950 border border-white/15 text-white flex items-center justify-center cursor-pointer"
+              title="Sola Dön (A)"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+            <button
+              onPointerDown={() => { walkInputRef.current.backward = true; }}
+              onPointerUp={() => { walkInputRef.current.backward = false; }}
+              onPointerLeave={() => { walkInputRef.current.backward = false; }}
+              onPointerCancel={() => { walkInputRef.current.backward = false; }}
+              className="w-12 h-12 rounded-xl bg-white/10 active:bg-sky-400 active:text-slate-950 border border-white/15 text-white flex items-center justify-center cursor-pointer"
+              title="Geri Yürü (S)"
+            >
+              <ArrowDown className="w-5 h-5" />
+            </button>
+            <button
+              onPointerDown={() => { walkInputRef.current.turnRight = true; }}
+              onPointerUp={() => { walkInputRef.current.turnRight = false; }}
+              onPointerLeave={() => { walkInputRef.current.turnRight = false; }}
+              onPointerCancel={() => { walkInputRef.current.turnRight = false; }}
+              className="w-12 h-12 rounded-xl bg-white/10 active:bg-sky-400 active:text-slate-950 border border-white/15 text-white flex items-center justify-center cursor-pointer"
+              title="Sağa Dön (D)"
+            >
+              <RotateCw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Placement Mode Banner */}
       {pickOnMap && (

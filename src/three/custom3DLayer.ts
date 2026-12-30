@@ -16,6 +16,14 @@ import {
   type CityBuildingsBundle,
   type CompactCityDataset,
 } from './cityBuildingsBuilder';
+import {
+  buildEstramStreetInfrastructure,
+  type StreetInfraBundle,
+} from './streetPropsBuilder';
+import {
+  buildWalkingCharacter,
+  type WalkingCharacterBundle,
+} from './characterFactory';
 
 export type LightingTheme = 'architectural' | 'satellite' | 'night';
 
@@ -30,9 +38,10 @@ export interface CustomGlbConfig {
 
 /**
  * Real-world 3D Three.js Custom Layer anchored directly into MapLibre GL JS
- * using MercatorCoordinate origin at Eskişehir city center so all 13,000+ textured
- * surrounding buildings, 4 developer developments, Sazova landmark, animated ESTRAM trams,
- * and user-uploaded .glb models share exact meter-accurate world coordinates & depth buffer!
+ * using MercatorCoordinate origin at Eskişehir city center so all 6,500+ textured
+ * surrounding buildings, 4 developer developments, Sazova & OMM landmarks, 1-to-1
+ * white-and-orange ESTRAM trams, 3D glass stations, catenary poles, third-person
+ * walking explorer character, and user .glb models share exact meter-accurate world space!
  */
 export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
   id = 'eskisehir-3d-architecture';
@@ -59,6 +68,11 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
   // Scene objects
   private projectBundles = new Map<string, ArchitecturalBuildingBundle>();
   private cityBundle: CityBuildingsBundle | null = null;
+  private streetInfra: StreetInfraBundle | null = null;
+  private walker: WalkingCharacterBundle;
+  private walkerActive = false;
+  private walkerMoving = false;
+  private walkerRunning = false;
   private trams: AnimatedTramBundle[] = [];
   private tramsVisible = true;
   private paused = false;
@@ -75,17 +89,16 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
   private repaintTimer: number | null = null;
 
   private scheduleTramFrame() {
-    if (this.repaintTimer !== null || this.paused || !this.tramsVisible) return;
+    if (this.repaintTimer !== null || this.paused || (!this.tramsVisible && !this.walkerActive)) return;
     this.repaintTimer = window.setTimeout(() => {
       this.repaintTimer = null;
-      if (!this.paused && this.tramsVisible) {
+      if (!this.paused && (this.tramsVisible || this.walkerActive)) {
         this.map?.triggerRepaint();
       }
-    }, 45);
+    }, this.walkerActive ? 24 : 45);
   }
 
-
-  constructor(tramRoutes: [number, number][][]) {
+  constructor(tramRoutes: [number, number][][], tramStops: [number, number][] = []) {
     this.originMercator = maplibregl.MercatorCoordinate.fromLngLat(
       [this.originLng, this.originLat],
       0
@@ -128,10 +141,21 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
     omm.position.set(ommPos.x, 0, ommPos.z);
     this.scene.add(omm);
 
-    // 3. Spawn animated 3D ESTRAM Trams along Eskişehir corridors
+    // 3. Spawn authentic white-and-orange 3D ESTRAM Trams along real Eskişehir rails
     this.initTrams(tramRoutes);
 
-    // 4. Placeholder group for live drag-and-drop .glb models from Revit/3ds Max
+    // 4. Add 3D Overhead Catenary Masts, Street Lamps & Glass-Canopy ESTRAM Stations
+    this.streetInfra = buildEstramStreetInfrastructure(tramRoutes, tramStops, (lng, lat) =>
+      this.lngLatToLocalMeters(lng, lat)
+    );
+    this.scene.add(this.streetInfra.group);
+
+    // 5. Add Third-Person 3D Walking Explorer Character (hidden until "Sokakta Yürü" mode is active)
+    this.walker = buildWalkingCharacter();
+    this.walker.group.visible = false;
+    this.scene.add(this.walker.group);
+
+    // 6. Placeholder group for live drag-and-drop .glb models from Revit/3ds Max
     this.scene.add(this.customGlbWrapper);
 
     this.applyLighting();
@@ -151,6 +175,14 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
   }
 
   private initTrams(routes: [number, number][][]) {
+    const routeLabels = [
+      '10 BATIKENT',
+      '4 OTOGAR',
+      '2 ESPARK',
+      '1 SSK',
+      '7 ÇANKAYA',
+      '8 ŞEHİR HAST.',
+    ];
     routes.forEach((route, routeIdx) => {
       if (route.length < 2) return;
       const { cumulativeDist, totalLength } = computePolylineMetrics(route);
@@ -159,8 +191,8 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
       // Spawn trams proportionally along real stitched OSM routes (~1 every 2.2km)
       const count = Math.max(2, Math.min(10, Math.round(totalLength / 2200)));
       for (let i = 0; i < count; i++) {
-        const livery = (routeIdx + i) % 2 === 0 ? 'classic-red' : 'modern-blue';
-        const { group, cabinMat, headlightMat } = buildEstramTram(livery);
+        const label = routeLabels[(routeIdx + i) % routeLabels.length];
+        const { group, cabinMat, headlightMat } = buildEstramTram(label);
         this.scene.add(group);
         this.trams.push({
           group,
@@ -191,6 +223,26 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
     this.trams.forEach((t) => {
       t.group.visible = visible;
     });
+    this.map?.triggerRepaint();
+  }
+
+  public updateWalkerPose(
+    active: boolean,
+    coords: [number, number],
+    bearingDeg: number,
+    isMoving: boolean,
+    isRunning: boolean
+  ) {
+    this.walkerActive = active;
+    this.walkerMoving = isMoving;
+    this.walkerRunning = isRunning;
+    this.walker.group.visible = active;
+    if (active) {
+      const local = this.lngLatToLocalMeters(coords[0], coords[1]);
+      this.walker.group.position.set(local.x, 0.12, local.z);
+      // bearingDeg is compass heading (0 = North, 90 = East). In our +Z = North space, rotateY(bearingRad) aligns +Z cleanly!
+      this.walker.group.rotation.y = (bearingDeg * Math.PI) / 180;
+    }
     this.map?.triggerRepaint();
   }
 
@@ -391,20 +443,30 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
     this.lastFrameTime = now;
     this.animPhase += dt;
 
-    // Dynamically cull distant textured hubs so mobile GPUs only render nearby neighborhoods (~1,000 buildings vs 6,500+)
-    if (this.cityBundle && this.map) {
+    // Dynamically cull distant textured hubs & show 3D street stations/catenary poles at neighborhood zoom
+    if (this.map) {
       const zoom = this.map.getZoom();
-      const center = this.map.getCenter();
-      const showDetailed = zoom >= 13.4;
-      for (const hub of this.cityBundle.hubs) {
-        if (!showDetailed) {
-          hub.group.visible = false;
-        } else {
-          const dx = (hub.centerLng - center.lng) * 85600;
-          const dy = (hub.centerLat - center.lat) * 111320;
-          hub.group.visible = dx * dx + dy * dy < 2400 * 2400;
+      if (this.streetInfra) {
+        this.streetInfra.group.visible = zoom >= 14.2 && this.tramsVisible;
+      }
+      if (this.cityBundle) {
+        const center = this.map.getCenter();
+        const showDetailed = zoom >= 13.4;
+        for (const hub of this.cityBundle.hubs) {
+          if (!showDetailed) {
+            hub.group.visible = false;
+          } else {
+            const dx = (hub.centerLng - center.lng) * 85600;
+            const dy = (hub.centerLat - center.lat) * 111320;
+            hub.group.visible = dx * dx + dy * dy < 2400 * 2400;
+          }
         }
       }
+    }
+
+    // Animate 3D walking character stride smoothly
+    if (this.walkerActive) {
+      this.walker.animate(dt, this.walkerMoving, this.walkerRunning);
     }
 
     // Pulse selected project ring gently
@@ -483,8 +545,8 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
       this.renderer.render(this.scene, this.camera);
     }
 
-    // Pace background tram animation (~22 FPS idle) so mobile stays cool & UI stays instant
-    if (this.tramsVisible && !this.paused) {
+    // Pace background tram & walking character animation so mobile stays cool & UI stays instant
+    if ((this.tramsVisible || this.walkerActive) && !this.paused) {
       this.scheduleTramFrame();
     }
   }

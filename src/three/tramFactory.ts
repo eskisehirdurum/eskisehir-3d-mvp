@@ -8,234 +8,381 @@ export interface AnimatedTramBundle {
   cumulativeDist: number[];
   totalLength: number;
   progress: number; // 0..1
-  speedMps: number; // meters per second (visualized realistic urban speed)
+  speedMps: number;
   direction: 1 | -1;
 }
 
+let cachedSideTex: THREE.CanvasTexture | null = null;
+let cachedSideEmissive: THREE.CanvasTexture | null = null;
+const cachedFrontTexMap = new Map<string, THREE.CanvasTexture>();
+
 /**
- * Builds a realistic multi-car articulated Eskişehir ESTRAM tram (Bombardier Flexity / Skoda style)
- * in real meters: length ~28m, width ~2.4m, height ~3.4m.
- * Forward axis = +Z (aligned cleanly to route tangent).
+ * Generates authentic Eskişehir ESTRAM (Bombardier Flexity Outlook C) side livery texture:
+ * Pearl-white body, vibrant ESTRAM orange lower stripe (#ea6d10), panoramic dark passenger windows,
+ * low-floor double sliding doors, and ESTRAM typography.
  */
-export function buildEstramTram(livery: 'classic-red' | 'modern-blue' = 'classic-red'): {
+function getEstramSideTextures(): { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } {
+  if (cachedSideTex && cachedSideEmissive) {
+    return { map: cachedSideTex, emissiveMap: cachedSideEmissive };
+  }
+
+  const W = 512;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+
+  const ec = document.createElement('canvas');
+  ec.width = W;
+  ec.height = H;
+  const ectx = ec.getContext('2d')!;
+
+  // Pearl white upper/lower fuselage
+  ctx.fillStyle = '#f4f6f9';
+  ctx.fillRect(0, 0, W, H);
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, W, H);
+
+  // Dark roof trim line
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 0, W, 24);
+
+  // Continuous black panoramic window band
+  ctx.fillStyle = '#121822';
+  ctx.fillRect(0, 32, W, 118);
+
+  // Individual tinted glass panes + double door frame
+  const panes = [
+    { x: 14, w: 102, door: false },
+    { x: 130, w: 112, door: true },
+    { x: 256, w: 112, door: false },
+    { x: 382, w: 116, door: true },
+  ];
+  panes.forEach((p) => {
+    const g = ctx.createLinearGradient(0, 40, 0, 142);
+    g.addColorStop(0, '#1e3247');
+    g.addColorStop(1, '#334d66');
+    ctx.fillStyle = g;
+    ctx.fillRect(p.x, 42, p.w, 100);
+
+    // Subtle diagonal glass highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(p.x, 42);
+    ctx.lineTo(p.x + p.w * 0.45, 42);
+    ctx.lineTo(p.x, 105);
+    ctx.closePath();
+    ctx.fill();
+
+    // Warm interior cabin glow map for night
+    ectx.fillStyle = '#ffe2a6';
+    ectx.fillRect(p.x + 2, 46, p.w - 4, 92);
+
+    if (p.door) {
+      // Double sliding low-floor door vertical seam extending down to skirt
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(p.x - 2, 38, p.w + 4, 198);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(p.x + p.w / 2 - 1.5, 38, 3, 198);
+    }
+  });
+
+  // Signature vibrant Eskişehir ESTRAM orange horizontal ribbon (#ea6d10)
+  ctx.fillStyle = '#ea6d10';
+  ctx.fillRect(0, 182, W, 38);
+  // Subtle lower metallic grey shadow below orange stripe
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 220, W, 24);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 242, W, 14);
+
+  // Crisp ESTRAM branding text above the orange stripe
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 17px Inter, sans-serif';
+  ctx.fillText('ESTRAM', 26, 174);
+  ctx.fillStyle = '#ea6d10';
+  ctx.font = 'bold 13px Inter, sans-serif';
+  ctx.fillText('ESKİŞEHİR', 98, 174);
+
+  cachedSideTex = new THREE.CanvasTexture(c);
+  cachedSideTex.colorSpace = THREE.SRGBColorSpace;
+  cachedSideTex.anisotropy = 4;
+
+  cachedSideEmissive = new THREE.CanvasTexture(ec);
+  cachedSideEmissive.colorSpace = THREE.SRGBColorSpace;
+
+  return { map: cachedSideTex, emissiveMap: cachedSideEmissive };
+}
+
+/**
+ * Generates authentic rounded black-mask front face of Eskişehir ESTRAM Bombardier Flexity
+ * matching real photo: white curved hood, black teardrop windshield mask, glowing lime-green
+ * LED route matrix ("10 BATIKENT" / "4 OTOGAR" / "2 ESPARK"), round headlights, and orange bumper stripe!
+ */
+function getEstramFrontTexture(routeLabel: string): THREE.CanvasTexture {
+  const existing = cachedFrontTexMap.get(routeLabel);
+  if (existing) return existing;
+
+  const W = 256;
+  const H = 320;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+
+  // Pearl white cab shell
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, W, H);
+
+  // Gloss-black teardrop front windshield & light mask (signature Eskişehir Flexity face!)
+  ctx.fillStyle = '#11161f';
+  ctx.beginPath();
+  ctx.moveTo(28, 72);
+  ctx.quadraticCurveTo(128, 30, 228, 72);
+  ctx.lineTo(222, 222);
+  ctx.quadraticCurveTo(128, 250, 34, 222);
+  ctx.closePath();
+  ctx.fill();
+
+  // Inner windshield glass reflection
+  const wg = ctx.createLinearGradient(0, 96, 0, 206);
+  wg.addColorStop(0, '#1e354d');
+  wg.addColorStop(0.5, '#33526e');
+  wg.addColorStop(1, '#1a293a');
+  ctx.fillStyle = wg;
+  ctx.beginPath();
+  ctx.roundRect(42, 96, 172, 108, 12);
+  ctx.fill();
+
+  // Sun visor shade inside top of windshield (just like real ESTRAM photo!)
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+  ctx.fillRect(46, 98, 164, 24);
+
+  // Bright lime-green LED Route Matrix ("10 BATIKENT", "4 OTOGAR", "2 ESPARK")
+  ctx.fillStyle = '#070b10';
+  ctx.fillRect(46, 62, 164, 28);
+  ctx.fillStyle = '#bef264';
+  ctx.font = 'bold 17px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(routeLabel, 128, 82);
+
+  // Dual round white headlights + amber turn signals inside lower black mask
+  ctx.fillStyle = '#fffbeb';
+  ctx.beginPath();
+  ctx.arc(68, 220, 10, 0, Math.PI * 2);
+  ctx.arc(188, 220, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#f97316';
+  ctx.beginPath();
+  ctx.arc(48, 210, 5, 0, Math.PI * 2);
+  ctx.arc(208, 210, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Signature vibrant Eskişehir ESTRAM orange wraparound lower bumper stripe (#ea6d10)
+  ctx.fillStyle = '#ea6d10';
+  ctx.fillRect(0, 242, W, 38);
+
+  // Lower white skirt + black coupler recess
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, 280, W, 32);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 310, W, 10);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cachedFrontTexMap.set(routeLabel, tex);
+  return tex;
+}
+
+/**
+ * Builds a 1-to-1 realistic 5-module articulated Eskişehir ESTRAM Bombardier Flexity Outlook C tram
+ * matching real Eskişehir white-and-orange livery, teardrop black front mask, lime LED route sign,
+ * curved white roof fairing, and steel diamond pantograph.
+ * Forward axis = +Z.
+ */
+export function buildEstramTram(
+  routeLabel: string = '10 BATIKENT'
+): {
   group: THREE.Group;
   cabinMat: THREE.MeshStandardMaterial;
   headlightMat: THREE.MeshBasicMaterial;
 } {
   const group = new THREE.Group();
 
-  const accentHex = livery === 'classic-red' ? 0xdc2626 : 0x0284c7;
+  const { map: sideMap, emissiveMap: sideEmissive } = getEstramSideTextures();
+  const frontMap = getEstramFrontTexture(routeLabel);
 
-  const bodyMat = new THREE.MeshStandardMaterial({
+  const whiteBodyMat = new THREE.MeshStandardMaterial({
     color: 0xf8fafc,
-    roughness: 0.28,
-    metalness: 0.25,
+    roughness: 0.25,
+    metalness: 0.18,
   });
 
-  const liveryMat = new THREE.MeshStandardMaterial({
-    color: accentHex,
-    roughness: 0.32,
-    metalness: 0.3,
-  });
-
-  const darkSkirtMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.6,
-    metalness: 0.4,
+  const roofCowlingMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.35,
+    metalness: 0.2,
   });
 
   const cabinMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.12,
-    metalness: 0.75,
+    map: sideMap,
     emissive: new THREE.Color(0xffdfa3),
-    emissiveIntensity: 0.45,
+    emissiveMap: sideEmissive,
+    emissiveIntensity: 0.35,
+    roughness: 0.26,
+    metalness: 0.25,
+  });
+
+  const frontFaceMat = new THREE.MeshStandardMaterial({
+    map: frontMap,
+    emissive: new THREE.Color(0xd9f99d),
+    emissiveIntensity: 0.12,
+    roughness: 0.22,
+    metalness: 0.2,
   });
 
   const bellowsMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
+    color: 0x283242,
     roughness: 0.85,
   });
 
   const metalMat = new THREE.MeshStandardMaterial({
     color: 0x94a3b8,
-    roughness: 0.3,
-    metalness: 0.8,
+    roughness: 0.28,
+    metalness: 0.82,
   });
 
   const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
   const taillightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  const destLedMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
 
-  // 3 articulated cars: front (+9.2m), middle (0m), rear (-9.2m)
-  const carSpecs = [
-    { z: 9.1, len: 8.6, isEnd: 1 },
-    { z: 0.0, len: 8.2, isEnd: 0 },
-    { z: -9.1, len: 8.6, isEnd: -1 },
+  // Authentic 5-module Bombardier Flexity Outlook C proportions (total length ~29.5m)
+  const modules = [
+    { z: 11.2, len: 6.4, end: 1 },   // Front cab module
+    { z: 5.5, len: 4.1, end: 0 },    // Short wheel bogie module
+    { z: 0.0, len: 6.0, end: 0 },    // Center suspended module
+    { z: -5.5, len: 4.1, end: 0 },   // Short wheel bogie module
+    { z: -11.2, len: 6.4, end: -1 }, // Rear cab module
   ];
 
-  const W = 2.55;
-  const H = 3.25;
+  const W = 2.42;
+  const H = 3.32;
 
-  carSpecs.forEach(({ z, len, isEnd }) => {
+  modules.forEach(({ z, len, end }) => {
     const car = new THREE.Group();
     car.position.z = z;
 
-    // Lower bogie / skirt
-    const skirt = new THREE.Mesh(
-      new THREE.BoxGeometry(W - 0.08, 0.65, len - 0.1),
-      darkSkirtMat
-    );
-    skirt.position.y = 0.42;
-    car.add(skirt);
+    // BoxGeometry material order: [+X right, -X left, +Y top, -Y bottom, +Z front, -Z back]
+    const mats = [
+      cabinMat,
+      cabinMat,
+      roofCowlingMat,
+      bellowsMat,
+      end === 1 ? frontFaceMat : bellowsMat,
+      end === -1 ? frontFaceMat : bellowsMat,
+    ];
 
-    // Main white upper body
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(W, H - 0.8, len),
-      bodyMat
-    );
-    body.position.y = 0.75 + (H - 0.8) / 2;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H - 0.35, len), mats);
+    body.position.y = 0.28 + (H - 0.35) / 2;
     car.add(body);
 
-    // ESTRAM signature lower livery stripe
-    const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(W + 0.05, 0.52, len + 0.02),
-      liveryMat
+    // Signature rounded white upper roof fairing (matches curved top of Flexity in estram.jpg!)
+    const roofCap = new THREE.Mesh(
+      new THREE.BoxGeometry(W - 0.24, 0.34, len - 0.12),
+      whiteBodyMat
     );
-    stripe.position.y = 1.02;
-    car.add(stripe);
+    roofCap.position.y = H + 0.08;
+    car.add(roofCap);
 
-    // ESTRAM top roofline accent band
-    const topBand = new THREE.Mesh(
-      new THREE.BoxGeometry(W + 0.04, 0.22, len - 0.1),
-      liveryMat
-    );
-    topBand.position.y = H - 0.15;
-    car.add(topBand);
-
-    // Continuous panoramic tinted window band (emissive warm interior)
-    const windows = new THREE.Mesh(
-      new THREE.BoxGeometry(W + 0.06, 1.32, len - 0.45),
-      cabinMat
-    );
-    windows.position.y = 2.02;
-    car.add(windows);
-
-    // Roof HVAC unit
+    // Dark recessed roof HVAC pod
     const hvac = new THREE.Mesh(
-      new THREE.BoxGeometry(1.5, 0.32, len * 0.56),
-      darkSkirtMat
+      new THREE.BoxGeometry(1.38, 0.22, len * 0.55),
+      bellowsMat
     );
-    hvac.position.y = H + 0.16;
+    hvac.position.y = H + 0.3;
     car.add(hvac);
 
-    // Front & rear aerodynamic cab noses, windshields, destination LED & lamps
-    if (isEnd !== 0) {
-      const noseZ = isEnd * (len / 2 + 0.45);
-      const nose = new THREE.Mesh(
-        new THREE.BoxGeometry(W - 0.16, H - 0.9, 0.95),
-        bodyMat
-      );
-      nose.position.set(0, 1.9, noseZ);
-      car.add(nose);
-
-      // Sloped panoramic windshield
-      const windshield = new THREE.Mesh(
-        new THREE.BoxGeometry(W - 0.24, 1.48, 0.18),
-        cabinMat
-      );
-      windshield.position.set(0, 2.05, noseZ + isEnd * 0.46);
-      windshield.rotation.x = isEnd * -0.16;
-      car.add(windshield);
-
-      // Amber digital route sign ("ESPARK / BATIKENT")
-      const ledSign = new THREE.Mesh(
-        new THREE.BoxGeometry(1.35, 0.24, 0.12),
-        destLedMat
-      );
-      ledSign.position.set(0, 2.88, noseZ + isEnd * 0.44);
-      car.add(ledSign);
-
-      // Bumper + Headlights / Taillights
-      const lampMat = isEnd > 0 ? headlightMat : taillightMat;
-      for (const lx of [-0.78, 0.78]) {
-        const lamp = new THREE.Mesh(
-          new THREE.BoxGeometry(0.36, 0.22, 0.14),
-          lampMat
-        );
-        lamp.position.set(lx, 1.05, noseZ + isEnd * 0.48);
+    // Glowing 3D headlights / taillights on front & rear bumpers
+    if (end !== 0) {
+      const lampMat = end > 0 ? headlightMat : taillightMat;
+      for (const lx of [-0.66, 0.66]) {
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), lampMat);
+        lamp.position.set(lx, 1.02, end * (len / 2 + 0.05));
         car.add(lamp);
       }
+      // Subtle aerodynamic sloped brow
+      const brow = new THREE.Mesh(
+        new THREE.BoxGeometry(W - 0.18, 0.32, 0.35),
+        whiteBodyMat
+      );
+      brow.position.set(0, H - 0.02, end * (len / 2 - 0.12));
+      car.add(brow);
     }
 
     group.add(car);
   });
 
-  // Accordion articulation bellows between cars
-  for (const bz of [-4.55, 4.55]) {
+  // 4 realistic black accordion articulation joints between the 5 modules
+  for (const bz of [7.8, 3.25, -3.25, -7.8]) {
     const bellows = new THREE.Mesh(
-      new THREE.BoxGeometry(W - 0.26, H - 0.55, 0.95),
+      new THREE.BoxGeometry(W - 0.22, H - 0.45, 0.72),
       bellowsMat
     );
-    bellows.position.set(0, 1.85, bz);
+    bellows.position.set(0, 1.78, bz);
     group.add(bellows);
   }
 
-  // Pantograph on middle car roof
-  const pantoBase = new THREE.Mesh(
-    new THREE.BoxGeometry(1.1, 0.18, 1.4),
-    metalMat
-  );
-  pantoBase.position.set(0, H + 0.35, 0);
+  // Authentic overhead diamond steel pantograph mounted above the front bogie module (z = +5.5)
+  const pantoZ = 5.5;
+  const pantoBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 1.2), metalMat);
+  pantoBase.position.set(0, H + 0.35, pantoZ);
   group.add(pantoBase);
 
-  const pantoArm1 = new THREE.Mesh(
-    new THREE.BoxGeometry(0.12, 1.35, 0.12),
-    metalMat
-  );
-  pantoArm1.position.set(0, H + 0.95, 0.3);
-  pantoArm1.rotation.x = 0.42;
-  group.add(pantoArm1);
+  const arm1 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.65, 0.09), metalMat);
+  arm1.position.set(0, H + 1.08, pantoZ + 0.32);
+  arm1.rotation.x = 0.36;
+  group.add(arm1);
 
-  const pantoArm2 = new THREE.Mesh(
-    new THREE.BoxGeometry(0.12, 1.35, 0.12),
-    metalMat
-  );
-  pantoArm2.position.set(0, H + 0.95, -0.3);
-  pantoArm2.rotation.x = -0.42;
-  group.add(pantoArm2);
+  const arm2 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.65, 0.09), metalMat);
+  arm2.position.set(0, H + 1.08, pantoZ - 0.32);
+  arm2.rotation.x = -0.36;
+  group.add(arm2);
 
-  const collectorBar = new THREE.Mesh(
-    new THREE.BoxGeometry(1.65, 0.1, 0.18),
-    metalMat
-  );
-  collectorBar.position.set(0, H + 1.56, 0);
-  group.add(collectorBar);
+  const collector = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.08, 0.16), metalMat);
+  collector.position.set(0, H + 1.84, pantoZ);
+  group.add(collector);
 
-  // Subtle underglow shadow plane + warm headlight projection beam on the rails
-  const shadowMat = new THREE.MeshBasicMaterial({
-    color: 0x000000,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false,
-  });
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W + 1.0, 29.5), shadowMat);
+  // Ground contact shadow + warm headlight cone on the steel rails
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(W + 0.9, 30.5),
+    new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    })
+  );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.08;
   group.add(shadow);
 
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xfef3c7,
-    transparent: true,
-    opacity: 0.28,
-    depthWrite: false,
-  });
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 12.5), beamMat);
+  const beam = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4, 11.5),
+    new THREE.MeshBasicMaterial({
+      color: 0xfef3c7,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    })
+  );
   beam.rotation.x = -Math.PI / 2;
-  beam.position.set(0, 0.12, 20.0);
+  beam.position.set(0, 0.12, 20.5);
   group.add(beam);
 
-  group.scale.setScalar(1.25);
+  group.scale.setScalar(1.18);
 
   return { group, cabinMat, headlightMat };
 }
@@ -262,14 +409,12 @@ export function buildSazovaCastleLandmark(): THREE.Group {
     metalness: 0.8,
   });
 
-  // Main castle keep
   const base = new THREE.Mesh(new THREE.BoxGeometry(24, 14, 18), stoneMat);
   base.position.y = 7;
   group.add(base);
 
-  // Iconic conical fairy-tale towers inspired by Türkiye's historic towers (Galata, Kız Kulesi, etc.)
   const towers: { x: number; z: number; r: number; h: number; coneH: number }[] = [
-    { x: 0, z: 0, r: 4.2, h: 28, coneH: 11 }, // Central spire
+    { x: 0, z: 0, r: 4.2, h: 28, coneH: 11 },
     { x: -11, z: -8, r: 2.8, h: 20, coneH: 8 },
     { x: 11, z: -8, r: 2.8, h: 21, coneH: 8.5 },
     { x: -11, z: 8, r: 3.1, h: 22, coneH: 9 },
@@ -280,17 +425,11 @@ export function buildSazovaCastleLandmark(): THREE.Group {
   ];
 
   towers.forEach(({ x, z, r, h, coneH }) => {
-    const cyl = new THREE.Mesh(
-      new THREE.CylinderGeometry(r * 0.92, r, h, 14),
-      stoneMat
-    );
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r, h, 14), stoneMat);
     cyl.position.set(x, h / 2, z);
     group.add(cyl);
 
-    const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(r * 1.15, coneH, 14),
-      spireBlueMat
-    );
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r * 1.15, coneH, 14), spireBlueMat);
     cone.position.set(x, h + coneH / 2, z);
     group.add(cone);
 
@@ -330,12 +469,10 @@ export function buildOmmMuseumLandmark(): THREE.Group {
     roughness: 0.85,
   });
 
-  // Museum entrance plaza
   const base = new THREE.Mesh(new THREE.BoxGeometry(36, 0.4, 28), plazaMat);
   base.position.y = 0.2;
   group.add(base);
 
-  // Interlocking cantilevered Kengo Kuma timber boxes
   const boxes: { x: number; y: number; z: number; w: number; h: number; d: number; rot?: number }[] = [
     { x: -6, y: 4.5, z: -2, w: 16, h: 8.2, d: 14 },
     { x: 7, y: 4.2, z: 3, w: 15, h: 7.6, d: 12 },
@@ -352,7 +489,6 @@ export function buildOmmMuseumLandmark(): THREE.Group {
     const core = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, h - 0.6, d - 0.6), galleryGlassMat);
     boxGroup.add(core);
 
-    // Horizontal stacked timber beams giving OMM its unmistakable ribbed silhouette
     const beamCount = Math.max(4, Math.floor(h / 1.1));
     for (let i = 0; i < beamCount; i++) {
       const by = -h / 2 + 0.5 + (i * (h - 1.0)) / (beamCount - 1);
@@ -370,9 +506,6 @@ export function buildOmmMuseumLandmark(): THREE.Group {
   return group;
 }
 
-/**
- * Helper to compute cumulative planar distance in meters along a [lng, lat] polyline
- */
 export function computePolylineMetrics(route: [number, number][]): {
   cumulativeDist: number[];
   totalLength: number;
@@ -392,9 +525,6 @@ export function computePolylineMetrics(route: [number, number][]): {
   return { cumulativeDist, totalLength: total };
 }
 
-/**
- * Interpolates [lng, lat] and heading angle (radians, 0 = North, clockwise) along a polyline
- */
 export function samplePolyline(
   route: [number, number][],
   cumulativeDist: number[],
@@ -423,7 +553,7 @@ export function samplePolyline(
   const mPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180);
   const dx = (lng2 - lng1) * mPerDegLng;
   const dy = (lat2 - lat1) * mPerDegLat;
-  const bearingRad = Math.atan2(dx, dy); // 0 = North (+Y), PI/2 = East (+X)
+  const bearingRad = Math.atan2(dx, dy);
 
   return { lng, lat, bearingRad };
 }
