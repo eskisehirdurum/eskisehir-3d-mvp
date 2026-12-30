@@ -13,10 +13,12 @@ import {
   Mountain,
 } from 'lucide-react';
 import {
+  ESKISEHIR_POIS,
   FACADE_UNITS,
   PROJECTS,
   formatTRY,
   type FacadeUnit,
+  type PoiItem,
   type ProjectInfo,
 } from './data/eskisehirData';
 import { CityMap3D, type MapOverlayState } from './components/CityMap3D';
@@ -55,6 +57,7 @@ export function App() {
 
   const [layer, setLayer] = useState<ActiveLayer>(initialParams.layer);
   const [selectedProject, setSelectedProject] = useState<ProjectInfo>(initialParams.project);
+  const [focusLandmark, setFocusLandmark] = useState<PoiItem | null>(null);
   const [selectedUnit, setSelectedUnit] = useState<FacadeUnit>(initialParams.unit);
   const [unitFilter, setUnitFilter] = useState<UnitFilter>('all');
   const [interiorInitialMode, setInteriorInitialMode] = useState<'tour' | 'compare' | 'balcony'>('tour');
@@ -223,6 +226,7 @@ export function App() {
             <CityMap3D
               active={layer === 1}
               selectedProject={selectedProject}
+              focusLandmark={focusLandmark}
               onSelectProject={(proj) => setSelectedProject(proj)}
               onEnterBuilding={(proj) => {
                 setSelectedProject(proj);
@@ -384,6 +388,41 @@ export function App() {
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Real-Photo Eskişehir Landmarks (OMM, Porsuk, Odunpazarı, Sazova, YHT, Anadolu) */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Eskişehir Simge Yapılar (Gerçek Fotoğraf)
+                    </h3>
+                    <span className="text-[10px] text-sky-400 font-semibold">3D Haritada Gör</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {ESKISEHIR_POIS.filter((p) => p.photo && ['omm', 'adalar', 'odunpazari', 'sazova', 'yht', 'anadolu'].includes(p.id)).map((lm) => (
+                      <button
+                        key={lm.id}
+                        onClick={() => setFocusLandmark({ ...lm })}
+                        className="group relative rounded-xl overflow-hidden border border-white/10 hover:border-sky-400/60 bg-[#11192c] text-left transition cursor-pointer"
+                      >
+                        <div className="h-20 w-full overflow-hidden bg-slate-900">
+                          <img
+                            src={`${import.meta.env.BASE_URL}${lm.photo}`}
+                            alt={lm.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        </div>
+                        <div className="p-2">
+                          <div className="text-[11px] font-bold text-white leading-tight line-clamp-1">
+                            {lm.name.replace('Odunpazarı Modern Müze (OMM)', 'OMM Modern Müze')}
+                          </div>
+                          <div className="text-[9px] text-slate-400 mt-0.5 line-clamp-1">
+                            Haritada uç & incele →
+                          </div>
+                        </div>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </>

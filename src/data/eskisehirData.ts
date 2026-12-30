@@ -45,6 +45,7 @@ export interface PoiItem {
   category: 'landmark' | 'tram' | 'edu_health' | 'park' | 'ev';
   coords: [number, number];
   detail: string;
+  photo?: string;
 }
 
 export interface FacadeUnit {
@@ -308,22 +309,23 @@ export const ESTRAM_LINES_GEOJSON: GeoJSON.FeatureCollection = {
 };
 
 export const ESKISEHIR_POIS: PoiItem[] = [
-  // Simge Yapılar (Landmarks)
-  { id: 'espark', name: 'Espark AVM', category: 'landmark', coords: [30.5112, 39.7815], detail: 'Şehrin en yoğun alışveriş ve yaşam merkezi' },
-  { id: 'adalar', name: 'Porsuk Adalar', category: 'landmark', coords: [30.522, 39.7768], detail: 'Gondol, kafe ve yürüyüş aksı' },
-  { id: 'sazova', name: 'Sazova Bilim Kültür Parkı', category: 'park', coords: [30.4765, 39.7662], detail: 'Masal Şatosu, gölet ve 400.000 m² yeşil alan' },
-  { id: 'omm', name: 'Odunpazarı Modern Müze (OMM)', category: 'landmark', coords: [30.5247, 39.7634], detail: 'Kengo Kuma imzalı uluslararası mimari simge' },
-  { id: 'yht', name: 'Eskişehir YHT Garı', category: 'landmark', coords: [30.515, 39.7777], detail: 'Ankara 1.5 sa · İstanbul 2.5 sa Yüksek Hızlı Tren' },
-  { id: 'kentpark', name: 'Kentpark', category: 'park', coords: [30.5528, 39.7732], detail: 'Yapay plaj ve Porsuk kenarı rekreasyon alanı' },
+  // Simge Yapılar (Landmarks with real photographs!)
+  { id: 'omm', name: 'Odunpazarı Modern Müze (OMM)', category: 'landmark', coords: [30.5247, 39.7634], detail: 'Kengo Kuma imzalı, üst üste kurgulanmış ahşap mimari simge müze', photo: 'landmarks/omm.jpg' },
+  { id: 'sazova', name: 'Sazova Bilim Kültür Parkı', category: 'park', coords: [30.4765, 39.7662], detail: 'Masal Şatosu, korsan gemisi, gölet ve 400.000 m² yeşil alan', photo: 'landmarks/sazova.jpg' },
+  { id: 'adalar', name: 'Porsuk Çayı & Adalar', category: 'landmark', coords: [30.522, 39.7768], detail: 'Eskişehir’in kalbi: gondol turları, kafe ve yürüyüş aksı', photo: 'landmarks/porsuk.jpg' },
+  { id: 'odunpazari', name: 'Tarihi Odunpazarı Evleri', category: 'landmark', coords: [30.5256, 39.7646], detail: 'UNESCO geçici miras listesindeki tarihi Osmanlı ahşap konakları', photo: 'landmarks/odunpazari.jpg' },
+  { id: 'espark', name: 'Espark AVM & Bağlar', category: 'landmark', coords: [30.5112, 39.7815], detail: 'Şehrin en yoğun alışveriş, gastronomi ve yaşam merkezi', photo: 'landmarks/espark.jpg' },
+  { id: 'yht', name: 'Eskişehir YHT Garı', category: 'landmark', coords: [30.515, 39.7777], detail: 'Ankara 1.5 sa · İstanbul 2.5 sa Yüksek Hızlı Tren bağlantısı', photo: 'landmarks/yht.jpg' },
+  { id: 'kentpark', name: 'Kentpark', category: 'park', coords: [30.5528, 39.7732], detail: 'Yapay plaj ve Porsuk kenarı rekreasyon alanı', photo: 'landmarks/porsuk.jpg' },
   // Üniversite & Hastane
-  { id: 'anadolu', name: 'Anadolu Üniversitesi', category: 'edu_health', coords: [30.5015, 39.7918], detail: 'Yunus Emre Kampüsü' },
+  { id: 'anadolu', name: 'Anadolu Üniversitesi', category: 'edu_health', coords: [30.5015, 39.7918], detail: 'Yunus Emre Kampüsü — Eskişehir’in köklü üniversite kampüsü', photo: 'landmarks/anadolu.jpg' },
   { id: 'esogu', name: 'ESOGÜ & Tıp Fakültesi', category: 'edu_health', coords: [30.4889, 39.7495], detail: 'Meşelik Kampüsü & Araştırma Hastanesi' },
   { id: 'sehir-hastanesi', name: 'Eskişehir Şehir Hastanesi', category: 'edu_health', coords: [30.5774, 39.7445], detail: '1.081 yataklı bölge hastanesi' },
   { id: 'acibadem', name: 'Acıbadem Eskişehir', category: 'edu_health', coords: [30.5004, 39.7845], detail: 'Özel hastane · Tepebaşı' },
   // ESTRAM Durakları
-  { id: 'tram-batikent', name: 'ESTRAM Batıkent', category: 'tram', coords: [30.4879, 39.7825], detail: '4 dk sıklık · Merkeze 11 dk' },
-  { id: 'tram-espark', name: 'ESTRAM Espark / Bağlar', category: 'tram', coords: [30.5105, 39.7808], detail: 'Merkez aktarma durağı' },
-  { id: 'tram-sehir', name: 'ESTRAM Şehir Hastanesi', category: 'tram', coords: [30.5715, 39.7478], detail: 'Vadişehir & Hastane bağlantısı' },
+  { id: 'tram-batikent', name: 'ESTRAM Batıkent / Uluönder', category: 'tram', coords: [30.4851, 39.7895], detail: '4 dk sefer sıklığı · Merkeze 11 dk', photo: 'landmarks/estram.jpg' },
+  { id: 'tram-espark', name: 'ESTRAM Espark / Bağlar', category: 'tram', coords: [30.5105, 39.7808], detail: 'Merkez aktarma durağı', photo: 'landmarks/estram.jpg' },
+  { id: 'tram-sehir', name: 'ESTRAM Şehir Hastanesi', category: 'tram', coords: [30.5715, 39.7478], detail: 'Vadişehir & Hastane bağlantısı', photo: 'landmarks/estram.jpg' },
   // EV Şarj
   { id: 'ev-batikent', name: 'ZES 180kW DC Şarj', category: 'ev', coords: [30.4895, 39.7834], detail: 'Ultra hızlı DC araç şarj istasyonu' },
   { id: 'ev-espark', name: 'Trugo 180kW DC Şarj', category: 'ev', coords: [30.5125, 39.7822], detail: 'Espark otopark hızlı şarj' },

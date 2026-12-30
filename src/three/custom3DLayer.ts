@@ -5,11 +5,17 @@ import { PROJECTS, type ProjectInfo } from '../data/eskisehirData';
 import { buildArchitecturalProject, type ArchitecturalBuildingBundle } from './buildingFactory';
 import {
   buildEstramTram,
+  buildOmmMuseumLandmark,
   buildSazovaCastleLandmark,
   computePolylineMetrics,
   samplePolyline,
   type AnimatedTramBundle,
 } from './tramFactory';
+import {
+  buildTexturedEskisehirNeighborhoods,
+  type CityBuildingsBundle,
+  type CompactCityDataset,
+} from './cityBuildingsBuilder';
 
 export type LightingTheme = 'architectural' | 'satellite' | 'night';
 
@@ -24,9 +30,9 @@ export interface CustomGlbConfig {
 
 /**
  * Real-world 3D Three.js Custom Layer anchored directly into MapLibre GL JS
- * using MercatorCoordinate origin at Eskişehir city center so all 3D developer
- * buildings, iconic landmarks, animated ESTRAM trams, and user-uploaded .glb
- * models share exact meter-accurate world coordinates & depth buffer!
+ * using MercatorCoordinate origin at Eskişehir city center so all 13,000+ textured
+ * surrounding buildings, 4 developer developments, Sazova landmark, animated ESTRAM trams,
+ * and user-uploaded .glb models share exact meter-accurate world coordinates & depth buffer!
  */
 export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
   id = 'eskisehir-3d-architecture';
@@ -52,6 +58,7 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
 
   // Scene objects
   private projectBundles = new Map<string, ArchitecturalBuildingBundle>();
+  private cityBundle: CityBuildingsBundle | null = null;
   private trams: AnimatedTramBundle[] = [];
   private tramsVisible = true;
   private paused = false;
@@ -110,11 +117,16 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
       this.projectBundles.set(proj.id, bundle);
     });
 
-    // 2. Place 3D Sazova Masal Şatosu landmark at Sazova Park
+    // 2. Place 3D Iconic Eskişehir Landmarks (Sazova Masal Şatosu & OMM Modern Müze)
     const sazova = buildSazovaCastleLandmark();
     const sazovaPos = this.lngLatToLocalMeters(30.4765, 39.7662);
     sazova.position.set(sazovaPos.x, 0, sazovaPos.z);
     this.scene.add(sazova);
+
+    const omm = buildOmmMuseumLandmark();
+    const ommPos = this.lngLatToLocalMeters(30.5247, 39.7634);
+    omm.position.set(ommPos.x, 0, ommPos.z);
+    this.scene.add(omm);
 
     // 3. Spawn animated 3D ESTRAM Trams along Eskişehir corridors
     this.initTrams(tramRoutes);
@@ -235,45 +247,68 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
     this.map?.triggerRepaint();
   }
 
+  public setTexturedCityData(dataset: CompactCityDataset): { buildings: number; trees: number } {
+    if (this.cityBundle) {
+      this.scene.remove(this.cityBundle.root);
+      this.cityBundle = null;
+    }
+    const bundle = buildTexturedEskisehirNeighborhoods(dataset, (lng, lat) =>
+      this.lngLatToLocalMeters(lng, lat)
+    );
+    this.cityBundle = bundle;
+    this.scene.add(bundle.root);
+    this.applyLighting();
+    this.map?.triggerRepaint();
+    return { buildings: bundle.buildingCount, trees: bundle.treeCount };
+  }
+
   private applyLighting() {
     const isNight = this.theme === 'night';
     if (isNight) {
-      this.ambientLight.intensity = 0.35;
+      this.ambientLight.intensity = 0.42;
       this.ambientLight.color.setHex(0x88a9dc);
-      this.hemiLight.intensity = 0.38;
+      this.hemiLight.intensity = 0.42;
       this.hemiLight.color.setHex(0x2d4a7c);
-      this.sunLight.intensity = 0.55;
+      this.sunLight.intensity = 0.58;
       this.sunLight.color.setHex(0x9ec5ff);
       this.fillLight.intensity = 0.35;
     } else if (this.theme === 'satellite') {
-      this.ambientLight.intensity = 0.82;
+      this.ambientLight.intensity = 0.85;
       this.ambientLight.color.setHex(0xffffff);
       this.hemiLight.intensity = 0.72;
       this.hemiLight.color.setHex(0xd6ebff);
       this.sunLight.intensity = 1.65;
       this.sunLight.color.setHex(0xfff6e5);
-      this.fillLight.intensity = 0.45;
+      this.fillLight.intensity = 0.48;
     } else {
-      // Architectural crisp twilight/dusk daylight
-      this.ambientLight.intensity = 0.72;
-      this.ambientLight.color.setHex(0xf1f5f9);
-      this.hemiLight.intensity = 0.68;
-      this.hemiLight.color.setHex(0xc4ddff);
-      this.sunLight.intensity = 1.5;
-      this.sunLight.color.setHex(0xfff1d6);
-      this.fillLight.intensity = 0.52;
+      // Crisp sunlit architectural daylight
+      this.ambientLight.intensity = 0.78;
+      this.ambientLight.color.setHex(0xf8fafc);
+      this.hemiLight.intensity = 0.72;
+      this.hemiLight.color.setHex(0xdbeafe);
+      this.sunLight.intensity = 1.55;
+      this.sunLight.color.setHex(0xfff3dc);
+      this.fillLight.intensity = 0.55;
     }
 
-    // Ramp warm interior window lights at night
-    const windowGlow = isNight ? 1.45 : this.theme === 'architectural' ? 0.42 : 0.18;
+    // Ramp warm interior window lights at night on featured developer projects
+    const windowGlow = isNight ? 1.5 : this.theme === 'architectural' ? 0.38 : 0.18;
     this.projectBundles.forEach((b) => {
       b.windowMaterials.forEach((m, idx) => {
         m.emissiveIntensity = idx === 1 ? windowGlow * 1.35 : windowGlow;
       });
     });
 
+    // Ramp warm apartment window lights on all 13,000+ surrounding Eskişehir buildings at night!
+    if (this.cityBundle) {
+      const cityWindowGlow = isNight ? 1.15 : 0.06;
+      this.cityBundle.materials.wallMaterials.forEach((m) => {
+        m.emissiveIntensity = cityWindowGlow;
+      });
+    }
+
     this.trams.forEach((t) => {
-      t.cabinMat.emissiveIntensity = isNight ? 1.5 : 0.45;
+      t.cabinMat.emissiveIntensity = isNight ? 1.55 : 0.45;
     });
   }
 
@@ -355,6 +390,22 @@ export class EskisehirThreeLayer implements maplibregl.CustomLayerInterface {
     const dt = Math.min(0.08, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
     this.animPhase += dt;
+
+    // Dynamically cull distant textured hubs so mobile GPUs only render nearby neighborhoods (~1,000 buildings vs 6,500+)
+    if (this.cityBundle && this.map) {
+      const zoom = this.map.getZoom();
+      const center = this.map.getCenter();
+      const showDetailed = zoom >= 13.4;
+      for (const hub of this.cityBundle.hubs) {
+        if (!showDetailed) {
+          hub.group.visible = false;
+        } else {
+          const dx = (hub.centerLng - center.lng) * 85600;
+          const dy = (hub.centerLat - center.lat) * 111320;
+          hub.group.visible = dx * dx + dy * dy < 2400 * 2400;
+        }
+      }
+    }
 
     // Pulse selected project ring gently
     const selectedBundle = this.projectBundles.get(this.selectedProjectId);

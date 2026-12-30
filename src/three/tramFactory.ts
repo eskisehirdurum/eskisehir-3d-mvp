@@ -303,6 +303,74 @@ export function buildSazovaCastleLandmark(): THREE.Group {
 }
 
 /**
+ * Builds an iconic 3D Odunpazarı Modern Museum (OMM — Kengo Kuma) landmark
+ * featuring interlocking stacked timber-slat volumes and warm glowing gallery glass.
+ */
+export function buildOmmMuseumLandmark(): THREE.Group {
+  const group = new THREE.Group();
+
+  const cedarMat = new THREE.MeshStandardMaterial({
+    color: 0xd49a5a,
+    roughness: 0.65,
+    metalness: 0.06,
+  });
+  const slatDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x9c6632,
+    roughness: 0.72,
+  });
+  const galleryGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x22303c,
+    roughness: 0.15,
+    metalness: 0.5,
+    emissive: new THREE.Color(0xffe0a3),
+    emissiveIntensity: 0.75,
+  });
+  const plazaMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4252,
+    roughness: 0.85,
+  });
+
+  // Museum entrance plaza
+  const base = new THREE.Mesh(new THREE.BoxGeometry(36, 0.4, 28), plazaMat);
+  base.position.y = 0.2;
+  group.add(base);
+
+  // Interlocking cantilevered Kengo Kuma timber boxes
+  const boxes: { x: number; y: number; z: number; w: number; h: number; d: number; rot?: number }[] = [
+    { x: -6, y: 4.5, z: -2, w: 16, h: 8.2, d: 14 },
+    { x: 7, y: 4.2, z: 3, w: 15, h: 7.6, d: 12 },
+    { x: -8, y: 11.2, z: 2, w: 13, h: 6.2, d: 11, rot: 0.08 },
+    { x: 5, y: 11.8, z: -3, w: 14, h: 7.0, d: 10, rot: -0.06 },
+    { x: 0, y: 17.5, z: 0, w: 10.5, h: 5.4, d: 9.5, rot: 0.04 },
+  ];
+
+  boxes.forEach(({ x, y, z, w, h, d, rot = 0 }) => {
+    const boxGroup = new THREE.Group();
+    boxGroup.position.set(x, y, z);
+    boxGroup.rotation.y = rot;
+
+    const core = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, h - 0.6, d - 0.6), galleryGlassMat);
+    boxGroup.add(core);
+
+    // Horizontal stacked timber beams giving OMM its unmistakable ribbed silhouette
+    const beamCount = Math.max(4, Math.floor(h / 1.1));
+    for (let i = 0; i < beamCount; i++) {
+      const by = -h / 2 + 0.5 + (i * (h - 1.0)) / (beamCount - 1);
+      const beam = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.2, 0.42, d + 0.2),
+        i % 2 === 0 ? cedarMat : slatDarkMat
+      );
+      beam.position.y = by;
+      boxGroup.add(beam);
+    }
+
+    group.add(boxGroup);
+  });
+
+  return group;
+}
+
+/**
  * Helper to compute cumulative planar distance in meters along a [lng, lat] polyline
  */
 export function computePolylineMetrics(route: [number, number][]): {
